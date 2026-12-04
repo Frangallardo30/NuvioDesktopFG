@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings
 
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.core.storage.WindowsPortableMode
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import java.nio.file.Files
 import java.nio.file.Path
@@ -9,7 +10,7 @@ import kotlin.system.exitProcess
 
 internal actual object AppIconPlatform {
     actual val isSupported: Boolean = true
-    actual val requiresCloseConfirmation: Boolean = true
+    actual val requiresCloseConfirmation: Boolean = WindowsPortableMode.dataDirectory == null
 
     private val store = DesktopStorage.store("nuvio_app_icon")
     private const val selectedIconKey = "selected_icon"
@@ -25,8 +26,10 @@ internal actual object AppIconPlatform {
         store.putString(selectedIconKey, name)
         when (DesktopHostOs.current) {
             DesktopHostOs.WINDOWS -> {
-                WindowsAppShortcutIconUpdater.updateAsync(AppIconOption.fromPlatformName(name)) {
-                    restartWindowsApp()
+                if (WindowsPortableMode.dataDirectory == null) {
+                    WindowsAppShortcutIconUpdater.updateAsync(AppIconOption.fromPlatformName(name)) {
+                        restartWindowsApp()
+                    }
                 }
             }
             DesktopHostOs.MACOS -> {

@@ -26,6 +26,12 @@ Download the latest build from [GitHub Releases](https://github.com/NuvioMedia/N
 - macOS: DMG installer
 - Linux: DEB, RPM, Flatpak, or AppImage
 
+### Windows portable
+
+Download the ZIP inside the `nuvio-windows-x64-portable` GitHub Actions artifact. Extract the whole ZIP to a writable local folder and double-click `Nuvio.exe`. The ZIP includes Java and WebView2. On Windows 10, use an NTFS drive.
+
+Close Nuvio before moving the folder. Keep `Data` alongside `Nuvio.exe` to take your profiles, settings, and downloads with you. To update, extract the new version and copy `Data` into its folder.
+
 ## Build from source
 
 ```bash
@@ -59,6 +65,13 @@ Windows PowerShell:
 
 ```powershell
 .\gradlew.bat :composeApp:packageReleaseMsi --rerun-tasks
+```
+
+To build the portable ZIP on Windows x64, use JDK 25, the Visual Studio C++ build tools, and the Microsoft.Web.WebView2 NuGet SDK. Fetch the bundled mpv runtime and pass the SDK directory to the packaging script:
+
+```powershell
+git lfs pull --include="composeApp/src/desktopMain/native/windows/runtime/**" --exclude=""
+.\scripts\windows\package-portable.ps1 -WebView2Sdk C:\path\to\Microsoft.Web.WebView2.1.0.4078.44 -SmokeTest
 ```
 
 macOS:

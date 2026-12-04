@@ -54,6 +54,8 @@ internal object NativePlayerBridge {
      */
     external fun initGtkEarly(): Boolean
 
+    external fun configureWindowsPortableDirectories(dataDirectory: String, webViewDirectory: String)
+
     external fun create(
         hostViewPtr: Long,
         sourceUrl: String,

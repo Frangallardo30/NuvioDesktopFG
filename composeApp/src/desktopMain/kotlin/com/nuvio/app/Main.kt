@@ -22,6 +22,7 @@ import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.deeplink.handleAppUrl
 import com.nuvio.app.core.diagnostics.SentryInitializer
+import com.nuvio.app.core.storage.WindowsPortableMode
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.ProvideDesktopWindowInsets
 import com.nuvio.app.core.ui.platformTouchScroll
@@ -60,6 +61,14 @@ fun main(args: Array<String>) {
     // type registration conflict (Skiko partially loads GDK without full GTK init).
     if (System.getProperty("os.name", "").lowercase().contains("linux")) {
         runCatching { NativePlayerBridge.initGtkEarly() }
+    }
+    try {
+        WindowsPortableMode.prepare()
+    } catch (error: Exception) {
+        javax.swing.JOptionPane.showMessageDialog(
+            null, error.message, "Nuvio Portable", javax.swing.JOptionPane.ERROR_MESSAGE,
+        )
+        return
     }
     applyDesktopRendererPreference()
     SentryInitializer.start()

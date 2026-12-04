@@ -15,10 +15,11 @@ internal object DesktopStorage {
     private val stores = mutableMapOf<String, Store>()
 
     val rootDir: Path by lazy {
-        resolveAppDataDir().also { Files.createDirectories(it) }
+        (WindowsPortableMode.dataDirectory ?: resolveAppDataDir()).also { Files.createDirectories(it) }
     }
 
     val cacheDir: Path by lazy {
+        WindowsPortableMode.dataDirectory?.let { return@lazy Files.createDirectories(it.resolve("Cache")) }
         runCatching { resolveCacheDir().also { Files.createDirectories(it) } }
             .getOrElse {
                 Paths.get(System.getProperty("java.io.tmpdir")).resolve("nuvio-cache")

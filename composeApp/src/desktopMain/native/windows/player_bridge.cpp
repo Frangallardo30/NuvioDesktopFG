@@ -81,6 +81,8 @@ typedef struct mpv_event {
 namespace {
 
 HMODULE gModule = nullptr;
+std::wstring gPortableDataDirectory;
+std::wstring gPortableWebViewDirectory;
 constexpr UINT WM_NUVIO_TASK = WM_APP + 0x4E50;
 constexpr UINT_PTR NUVIO_TIMER_ID = 0x4E50;
 
@@ -203,14 +205,18 @@ std::string toUtf8(const std::wstring &value) {
     return result;
 }
 
-std::string jstringToUtf8(JNIEnv *env, jstring value) {
-    if (!value) return std::string();
+std::wstring jstringToWideString(JNIEnv *env, jstring value) {
+    if (!value) return std::wstring();
     jsize length = env->GetStringLength(value);
     const jchar *chars = env->GetStringChars(value, nullptr);
-    if (!chars) return std::string();
+    if (!chars) return std::wstring();
     std::wstring wide(reinterpret_cast<const wchar_t *>(chars), (size_t)length);
     env->ReleaseStringChars(value, chars);
-    return toUtf8(wide);
+    return wide;
+}
+
+std::string jstringToUtf8(JNIEnv *env, jstring value) {
+    return toUtf8(jstringToWideString(env, value));
 }
 
 jstring newJavaStringUtf8(JNIEnv *env, const std::string &value) {
@@ -491,15 +497,19 @@ std::string hresultMessage(const char *operation, HRESULT hr) {
 }
 
 std::wstring localAppDataDirectory(const wchar_t *name) {
-    PWSTR localAppData = nullptr;
-    HRESULT result = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &localAppData);
-    if (FAILED(result) || !localAppData) {
-        if (localAppData) CoTaskMemFree(localAppData);
-        throw std::runtime_error(hresultMessage("SHGetKnownFolderPath", result));
+    std::wstring directory = gPortableDataDirectory;
+    if (directory.empty()) {
+        PWSTR localAppData = nullptr;
+        HRESULT result = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &localAppData);
+        if (FAILED(result) || !localAppData) {
+            if (localAppData) CoTaskMemFree(localAppData);
+            throw std::runtime_error(hresultMessage("SHGetKnownFolderPath", result));
+        }
+        directory = localAppData;
+        CoTaskMemFree(localAppData);
+        directory += L"\\Nuvio";
     }
-    std::wstring directory(localAppData);
-    CoTaskMemFree(localAppData);
-    directory += L"\\Nuvio\\";
+    directory += L"\\";
     directory += name;
     int createResult = SHCreateDirectoryExW(nullptr, directory.c_str(), nullptr);
     if (createResult != ERROR_SUCCESS && createResult != ERROR_ALREADY_EXISTS && createResult != ERROR_FILE_EXISTS) {
@@ -718,7 +728,7 @@ void runWebView2WarmupThread(std::string controlsUrl) {
 
     std::wstring userDataDir = webViewUserDataDirectory();
     HRESULT envCallResult = CreateCoreWebView2EnvironmentWithOptions(
-        nullptr,
+        gPortableWebViewDirectory.empty() ? nullptr : gPortableWebViewDirectory.c_str(),
         userDataDir.c_str(),
         nullptr,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
@@ -1707,7 +1717,7 @@ private:
         std::wstring userDataDir = webViewUserDataDirectory();
         auto weakSelf = weak_from_this();
         HRESULT result = CreateCoreWebView2EnvironmentWithOptions(
-            nullptr,
+            gPortableWebViewDirectory.empty() ? nullptr : gPortableWebViewDirectory.c_str(),
             userDataDir.c_str(),
             nullptr,
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
@@ -2555,6 +2565,15 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         DisableThreadLibraryCalls(module);
     }
     return TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_configureWindowsPortableDirectories(
+    JNIEnv *env, jobject, jstring dataDirectory, jstring webViewDirectory
+) {
+    // The launcher calls this before starting any player or warm-up threads.
+    gPortableDataDirectory = jstringToWideString(env, dataDirectory);
+    gPortableWebViewDirectory = jstringToWideString(env, webViewDirectory);
 }
 
 extern "C" JNIEXPORT jlong JNICALL
