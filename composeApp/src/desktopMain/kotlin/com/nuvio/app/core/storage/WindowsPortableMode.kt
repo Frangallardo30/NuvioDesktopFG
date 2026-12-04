@@ -19,8 +19,12 @@ internal object WindowsPortableMode {
         check(Files.isRegularFile(webView.resolve("msedgewebview2.exe"))) {
             "The portable WebView2 runtime is missing. Extract the whole Nuvio archive before opening it."
         }
-        if (System.getProperty("os.name", "").startsWith("Windows 10")) {
+        if (Files.getFileStore(webView).supportsFileAttributeView("acl")) {
             grantWebViewAppContainerAccess(webView)
+        } else {
+            check(!System.getProperty("os.name", "").startsWith("Windows 10")) {
+                "On Windows 10, extract the portable version to a writable NTFS folder."
+            }
         }
         NativePlayerBridge.ensureLoaded()
         NativePlayerBridge.configureWindowsPortableDirectories(data.toString(), webView.toString())

@@ -14,6 +14,7 @@ $output = "$repo\composeApp\build\compose\portable"
 $zip = Join-Path $output "$filename.zip"
 $launcher = $null
 $webProcesses = @()
+$previousSmokeUrl = $env:NUVIO_DESKTOP_SMOKE_PLAYER_URL
 $work = Join-Path ([IO.Path]::GetTempPath()) "nuvio-portable-$([Guid]::NewGuid())"
 
 Push-Location $repo
@@ -55,7 +56,7 @@ try {
     if ((Get-FileHash $cab -Algorithm SHA256).Hash -ne '46f5d06fa2d0709513f0e92df5ece1d95acd22b2748bb17385bd35e8b0514567') {
         throw 'The WebView2 download failed SHA-256 verification.'
     }
-    & expand.exe $cab '-F:*' $unpacked
+    & expand.exe $cab '-F:*' $unpacked | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not extract the fixed WebView2 runtime.' }
     $browser = Get-ChildItem $unpacked -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
     if (-not $browser) { throw 'The fixed WebView2 executable is missing.' }
@@ -88,14 +89,18 @@ en otra carpeta y copiá Data desde la versión anterior.
         $relocated = Join-Path $extract $filename
         $exe = Join-Path $relocated 'Nuvio.exe'
         $fixedBrowser = Join-Path $relocated 'WebView2\msedgewebview2.exe'
-        $launcher = Start-Process -FilePath $exe -WorkingDirectory $work -PassThru
+        $fixture = (Resolve-Path 'testFixtures/subtitles/video.mp4').Path
+        $env:NUVIO_DESKTOP_SMOKE_PLAYER_URL = ([Uri]::new($fixture)).AbsoluteUri
+        $stdout = Join-Path $work 'nuvio-stdout.log'
+        $stderr = Join-Path $work 'nuvio-stderr.log'
+        $launcher = Start-Process -FilePath $exe -WorkingDirectory $work -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
         $deadline = [DateTime]::UtcNow.AddSeconds(90)
         do {
             Start-Sleep -Seconds 2
             $launcher.Refresh()
             if ($launcher.HasExited) { throw "Nuvio exited during startup with code $($launcher.ExitCode)." }
             $window = Get-Process -Name Nuvio -ErrorAction SilentlyContinue |
-                Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq 'Nuvio' }
+                Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq 'Nuvio Player Smoke' }
             $webProcesses = @(Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue |
                 Where-Object { $_.Path -eq $fixedBrowser })
         } until (($window -and $webProcesses.Count) -or [DateTime]::UtcNow -ge $deadline)
@@ -104,14 +109,19 @@ en otra carpeta y copiá Data desde la versión anterior.
         if (-not (Test-Path -LiteralPath "$relocated\Data\WebView2" -PathType Container)) {
             throw 'WebView2 data was not created alongside the relocated application.'
         }
-        Write-Host 'Verified the relocated Nuvio window, bundled WebView2, and portable data directory.'
+        Write-Host 'Verified the relocated Nuvio player window, bundled WebView2, and portable data directory.'
     }
 
     Move-Item -LiteralPath $archive -Destination $zip -Force
     "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant())  $filename.zip" |
         Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
     Write-Host "Portable ZIP: $zip"
+} catch {
+    if ($stdout -and (Test-Path -LiteralPath $stdout)) { Get-Content -LiteralPath $stdout -Tail 40 }
+    if ($stderr -and (Test-Path -LiteralPath $stderr)) { Get-Content -LiteralPath $stderr -Tail 40 }
+    throw
 } finally {
+    $env:NUVIO_DESKTOP_SMOKE_PLAYER_URL = $previousSmokeUrl
     if ($launcher -and -not $launcher.HasExited) {
         $null = $launcher.CloseMainWindow()
         if (-not $launcher.WaitForExit(5000)) { Stop-Process -Id $launcher.Id -ErrorAction SilentlyContinue }

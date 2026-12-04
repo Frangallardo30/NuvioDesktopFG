@@ -30,6 +30,8 @@ jobs:
           java-version: '25'
 
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
 
       - name: Resolve WebView2 SDK
         shell: pwsh
