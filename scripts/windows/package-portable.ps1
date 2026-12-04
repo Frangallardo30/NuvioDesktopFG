@@ -37,6 +37,24 @@ try {
     Copy-Item -LiteralPath $appImage -Destination $stage -Recurse
     $appJar = Get-ChildItem "$stage\app" -Filter 'composeApp-desktop-*.jar' | Select-Object -First 1
     if (-not $appJar) { throw 'The packaged desktop JAR is missing.' }
+    if ($env:NUVIO_SUPABASE_URL -and $env:NUVIO_SUPABASE_ANON_KEY) {
+        $jar = [IO.Compression.ZipFile]::OpenRead($appJar.FullName)
+        try {
+            $entry = $jar.GetEntry('com/nuvio/app/core/network/SupabaseConfig.class')
+            if (-not $entry) { throw 'The packaged sign-in configuration is missing.' }
+            $reader = [IO.StreamReader]::new($entry.Open(), [Text.Encoding]::Latin1)
+            try {
+                $config = $reader.ReadToEnd()
+                if (-not $config.Contains($env:NUVIO_SUPABASE_URL) -or -not $config.Contains($env:NUVIO_SUPABASE_ANON_KEY)) {
+                    throw 'The packaged sign-in configuration does not match the build configuration.'
+                }
+            } finally {
+                $reader.Dispose()
+            }
+        } finally {
+            $jar.Dispose()
+        }
+    }
     $entries = & jar tf $appJar.FullName
     if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the packaged desktop JAR.' }
     foreach ($entry in 'player_bridge.dll', 'libmpv-2.dll', 'WebView2Loader.dll', 'vcruntime140.dll', 'msvcp140.dll', 'nuvio_engine.dll', 'runtime-files.txt') {

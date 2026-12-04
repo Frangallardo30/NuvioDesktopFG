@@ -41,6 +41,32 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "WEBVIEW2_SDK=$directory\Microsoft.Web.WebView2.$env:WEBVIEW2_SDK_VERSION" >> $env:GITHUB_ENV
 
+      - name: Configure official Nuvio sign-in
+        shell: pwsh
+        run: |
+          $backend = 'https://api.nuvio.tv'
+          $discovery = Invoke-RestMethod "$backend/.well-known/nuvio" -TimeoutSec 30
+          if ($discovery.version -ne 1 -or $discovery.service -cne 'nuvio' -or
+              $discovery.backend_url -cne $backend -or $discovery.capabilities.email_password_auth -ne $true) {
+            throw 'The official Nuvio server returned unexpected sign-in settings.'
+          }
+          $key = [string]$discovery.publishable_key
+          if ($key -cnotmatch '^sb_publishable_[A-Za-z0-9_-]+$') {
+            if ($key -cnotmatch '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$') {
+              throw 'The Nuvio server did not return a public client key.'
+            }
+            $payload = $key.Split('.')[1].Replace('-', '+').Replace('_', '/')
+            $padding = (4 - $payload.Length % 4) % 4
+            $payload = $payload.PadRight($payload.Length + $padding, [char]'=')
+            $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
+            if ($claims.role -cne 'anon') { throw 'The Nuvio client key must have the anon role.' }
+          }
+          Write-Host "::add-mask::$key"
+          $settings = Invoke-RestMethod "$backend/auth/v1/settings" -Headers @{ apikey = $key } -TimeoutSec 30
+          if ($settings.external.email -ne $true) { throw 'Email sign-in is not enabled by the Nuvio backend.' }
+          "NUVIO_SUPABASE_URL=$backend" >> $env:GITHUB_ENV
+          "NUVIO_SUPABASE_ANON_KEY=$key" >> $env:GITHUB_ENV
+
       - name: Build and smoke-test the portable ZIP
         shell: pwsh
         run: ./scripts/windows/package-portable.ps1 -WebView2Sdk $env:WEBVIEW2_SDK -SmokeTest
